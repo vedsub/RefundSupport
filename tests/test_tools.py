@@ -24,3 +24,21 @@ def test_ineligible_gives_two_reasons():
 
 def test_window_only():
     assert len(check_refund_eligibility(5)['reasons']) == 1
+    
+# append to tests/test_tools.py
+from refund_agent.tools import create_refund_request, get_refund_status
+
+
+def test_create_refund_and_status():
+    created = create_refund_request(1, 'Changed my mind')
+    assert created['status'] == 'success' and created['amount'] == 4999
+    assert get_refund_status(1)['refunds'][0]['status'] == 'pending'
+
+
+def test_cannot_refund_twice():
+    create_refund_request(1, 'x')
+    assert create_refund_request(1, 'x')['status'] == 'error'
+
+
+def test_cannot_bypass_policy():
+    assert create_refund_request(2, 'please')['status'] == 'error'
