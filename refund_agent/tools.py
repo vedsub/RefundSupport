@@ -56,3 +56,40 @@ def get_enrollment_details(enrollment_id: int) -> dict:
     data = dict(row)
     data['days_since_purchase'] = _days_since(data['enrolled_on'])
     return {'status': 'success', **data}
+  
+# append to refund_agent/tools.py
+def _evaluate(conn, enrollment_id: int):
+    row = conn.execute(
+        'SELECT * FROM enrollments WHERE enrollment_id = ?', (enrollment_id,)).fetchone()
+    if row is None:
+        return None
+    days = _days_since(row['enrolled_on'])
+    progress = row['progress_percent']
+    status = row['status']
+    reasons = []
+    if status != 'active':
+        reasons.append(f'enrollment status is {status}, not active')
+    if days > REFUND_WINDOW_DAYS:
+        reasons.append(f'purchased {days} days ago; the window is {REFUND_WINDOW_DAYS} days')
+    if progress > MAX_PROGRESS_PERCENT:
+        reasons.append(f'progress is {progress}%; the maximum is {MAX_PROGRESS_PERCENT}%')
+    existing = conn.execute('''SELECT refund_id FROM refunds
+        WHERE enrollment_id = ? AND status <> 'rejected' ''', (enrollment_id,)).fetchone()
+    if existing:
+        existing_id = existing['refund_id']
+        reasons.append(f'refund {existing_id} already exists for this enrollment')
+    return {'eligible': not reasons, 'reasons': reasons, 'refund_amount': row['amount_paid']}
+
+
+def check_refund_eligibility(enrollment_id: int) -> dict:
+    '''Checks whether an enrollment qualifies for a refund under the policy.
+    Returns eligible (true or false), the reasons, and the refund amount.
+
+    Args:
+        enrollment_id: The numeric enrollment id to check.
+    '''
+    with get_conn() as c:
+        verdict = _evaluate(c, enrollment_id)
+    if verdict is None:
+        return _err(f'Enrollment {enrollment_id} not found')
+    return {'status': 'success', **verdict}
